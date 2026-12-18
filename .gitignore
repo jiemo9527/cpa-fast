@@ -1,0 +1,8 @@
+/dist/
+*.zip
+*.so
+*.dll
+*.jsonl*
+.env*
+config.yaml
+/data/

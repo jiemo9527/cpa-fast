@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Fast 诊断</title
+  ><style>
+    :root {
+      color-scheme: light dark;
+      font: 14px/1.6 system-ui;
+      color: light-dark(#253548, #d8e5f0);
+      background: light-dark(#f4f7fa, #111821);
+      --line: light-dark(#dce4eb, #33404c);
+      --card: light-dark(white, #18222c);
+      --green: light-dark(#057452, #64ddbb);
+    }
+    body {
+      max-width: 1250px;
+      margin: auto;
+      padding: 3vw;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: 22px;
+      margin-right: auto;
+    }
+    button,
+    select {
+      font: inherit;
+      padding: 7px 14px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: inherit;
+      border-radius: 8px;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover,
+    .yes {
+      color: var(--green);
+    }
+    section {
+      overflow: auto;
+      max-height: 66vh;
+      border-radius: 12px;
+      background: var(--card);
+      border: 1px solid var(--line);
+    }
+    table {
+      border-collapse: collapse;
+      white-space: nowrap;
+      text-align: left;
+      width: 100%;
+      font-variant-numeric: tabular-nums;
+    }
+    th,
+    td {
+      padding: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--card);
+    }
+    small,
+    p {
+      opacity: 0.8;
+    }
+    strong {
+      color: var(--green);
+    }
+    [hidden] {
+      display: none;
+    }
+  </style>
+  <header>
+    <h1>Fast 诊断</h1>
+    <label for="f">记录</label
+    ><select id="f">
+      <option value="all">全部</option>
+      <option value="fast">Fast 别名</option>
+      <option value="base">原模型</option></select
+    ><label for="model">模型</label
+    ><select id="model">
+      <option value="">全部模型</option></select
+    ><button id="reload">刷新</button>
+  </header>
+  <p role="status" id="status"></p>
+  <div id="compare"></div>
+  <section tabindex="0" aria-label="请求记录">
+    <table>
+      <thead>
+        <tr>
+          <th>本地时间</th>
+          <th>请求</th>
+          <th>账号 / 套餐</th>
+          <th>客户端</th>
+          <th>实际出站</th>
+          <th>上游返回</th>
+          <th>估算 TPS</th>
+          <th>首字 ms</th>
+          <th>输出 / 推理</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+  <p>
+    最多显示当前日志最近 200 条。* 为文件名推断套餐；— 表示未记录。TPS =（输出 −
+    推理）÷（总耗时 − 首字耗时），仅作参考。Priority 出站不代表上游一定加速。
+  </p>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    let rows = [],
+      generation = 0;
+    // Match the same-origin CPA management UI's persisted session. Never store a copy.
+    function session() {
+      if (localStorage.getItem("isLoggedIn") !== "true") return "";
+      let raw = localStorage.getItem("cli-proxy-auth");
+      if (!raw) return "";
+      if (raw.startsWith("enc::v2::")) {
+        const mask = new TextEncoder().encode(
+          "cli-proxy-api-webui::secure-storage|" + location.host,
+        );
+        const b = Uint8Array.from(
+          atob(raw.slice(9)),
+          (c, i) => c.charCodeAt(0) ^ mask[i % mask.length],
+        );
+        raw = new TextDecoder("utf-8", { fatal: true }).decode(b);
+      }
+      const s = JSON.parse(raw)?.state;
+      return s?.apiBase &&
+        new URL(s.apiBase).origin === location.origin &&
+        typeof s.managementKey === "string"
+        ? s.managementKey
+        : "";
+    }
+    function reset(msg) {
+      rows = [];
+      $("#status").textContent = msg;
+      $("#compare").replaceChildren();
+      $("tbody").replaceChildren();
+      $("#model").length = 1;
+    }
+    function render() {
+      const a = rows.filter(
+        (x) =>
+          (!$("#model").value || x.Model === $("#model").value) &&
+          ($("#f").value === "all" || x.Fast === ($("#f").value === "fast")),
+      );
+      $("tbody").replaceChildren();
+      $("#compare").replaceChildren();
+      const n = (k, v) => a.filter((x) => x[k] === v).length;
+      $("#status").textContent =
+        `共 ${a.length} 条 · 出站 priority ${n("Out", "priority")} · 返回 priority ${n("Reply", "priority")} / default ${n("Reply", "default")} · 失败 ${n("Failed", true)}`;
+      const groups = new Map();
+      for (const x of a) {
+        const r = $("tbody").insertRow();
+        for (const v of [
+          new Date(x.At).toLocaleString(),
+          x.Model + (x.Fast ? "-fast" : ""),
+          (x.Account || "—") +
+            " / " +
+            x.Plan +
+            (x.PlanSource === "filename" ? "*" : ""),
+          x.Client,
+          x.Out,
+          x.Failed ? "失败" : x.Reply,
+          x.TPS,
+          x.FirstMS,
+          `${x.Tokens} / ${x.Reasoning}`,
+        ]) {
+          const c = r.insertCell();
+          c.textContent = v || "—";
+          if (v === "priority") c.className = "yes";
+        }
+        if (
+          !x.Account ||
+          x.Failed ||
+          !x.TPS ||
+          x.TotalMS - x.FirstMS < 500 ||
+          x.Tokens - x.Reasoning < 32
+        )
+          continue;
+        const i = ["priority", "fast"].includes(x.Out)
+          ? 1
+          : !x.Fast && ["", "default", "auto"].includes(x.Out)
+            ? 0
+            : -1;
+        if (i < 0) continue;
+        const label = `${x.Model} · ${x.Account} / ${x.Plan}`;
+        if (!groups.has(label)) groups.set(label, [[], []]);
+        groups.get(label)[i].push(x.TPS);
+      }
+      const avg = (xs) =>
+        (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1);
+      for (const [name, [plain, fast]] of groups) {
+        if (!plain.length || !fast.length) continue;
+        const p = document.createElement("p");
+        p.textContent = `${name}　普通 ${avg(plain)} TPS (${plain.length})　Priority ${avg(fast)} TPS (${fast.length})`;
+        $("#compare").append(p);
+      }
+    }
+    async function load() {
+      const g = ++generation;
+      const model = $("#model").value;
+      reset("正在读取…");
+      try {
+        const key = session();
+        if (!key) {
+          reset("请先在同源 CPA 面板登录并勾选记住密码，再刷新此页。");
+          return;
+        }
+        const r = await fetch("/v0/management/plugins/cpa-fast/events", {
+          headers: { Authorization: "Bearer " + key },
+          cache: "no-store",
+          mode: "same-origin",
+          redirect: "error",
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!r.ok) throw Error();
+        const data = await r.json();
+        if (g !== generation) return;
+        if (!Array.isArray(data) || key !== session()) throw Error();
+        rows = data;
+        for (const m of new Set(rows.map((x) => x.Model)))
+          $("#model").add(new Option(m, m));
+        if (rows.some((x) => x.Model === model)) $("#model").value = model;
+        render();
+      } catch {
+        if (g === generation) reset("读取失败，请检查面板登录状态及插件服务。");
+      }
+    }
+    $("#model").onchange = $("#f").onchange = render;
+    $("#reload").onclick = load;
+    window.addEventListener("storage", (e) => {
+      if (!e.key || ["cli-proxy-auth", "isLoggedIn"].includes(e.key)) load();
+    });
+    window.addEventListener("pagehide", () => {
+      ++generation;
+      reset("");
+    });
+    window.addEventListener("pageshow", load);
+  </script>
+</html>

@@ -1,0 +1,47 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - {os: ubuntu-22.04, target: linux-amd64, ext: so}
+          - {os: ubuntu-24.04-arm, target: linux-arm64, ext: so}
+          - {os: windows-2022, target: windows-amd64, ext: dll}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: stable
+          cache: false
+      - name: Check and build
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -eu
+          go test -v ./...
+          go vet ./...
+          mkdir -p dist
+          go build -trimpath -buildmode=c-shared -ldflags='-s -w' -o dist/cpa-fast.${{ matrix.ext }} .
+          cp README.md config.example.yaml dist/
+          cd dist
+          sha256sum cpa-fast.${{ matrix.ext }} > SHA256SUMS
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cpa-fast-${{ matrix.target }}
+          path: |
+            dist/cpa-fast.${{ matrix.ext }}
+            dist/SHA256SUMS
+            dist/config.example.yaml
+            dist/README.md

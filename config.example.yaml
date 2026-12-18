@@ -1,0 +1,37 @@
+oauth:
+  model-alias:
+    codex:
+      - name: gpt-6.3-astra
+        alias: gpt-6.3-astra-fast
+        fork: true
+      - name: gpt-6.2-astra
+        alias: gpt-6.2-astra-fast
+        fork: true
+      - name: gpt-6.2-sol
+        alias: gpt-6.2-sol-fast
+        fork: true
+      - name: gpt-6.1-sol
+        alias: gpt-6.1-sol-fast
+        fork: true
+      - name: gpt-6.1-terra
+        alias: gpt-6.1-terra-fast
+        fork: true
+      - name: gpt-6-luna
+        alias: gpt-6-luna-fast
+        fork: true
+      - name: gpt-5.6-sol
+        alias: gpt-5.6-sol-fast
+        fork: true
+      - name: gpt-5.6-terra
+        alias: gpt-5.6-terra-fast
+        fork: true
+      - name: gpt-5.6-luna
+        alias: gpt-5.6-luna-fast
+        fork: true
+plugins:
+  enabled: true
+  dir: plugins
+  configs:
+    cpa-fast:
+      enabled: true
+      priority: 1
