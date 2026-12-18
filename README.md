@@ -1,4 +1,4 @@
-# CPA Fast 0.3.2
+# CPA Fast 0.4.0
 
 为 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 的 Codex OAuth 路由提供 `-fast` 模型别名和只读诊断，不改客户端、不改上游回执。以 v8.1.30（原生 ABI 1、schema 16）为验证基线。
 
@@ -7,14 +7,14 @@
 | `gpt-6.3-astra` | `gpt-6.3-astra` | 不改请求 |
 | `gpt-6.3-astra-fast` | `gpt-6.3-astra` | 未显式提供 `service_tier` 时注入 `priority` |
 
-仅处理鉴权后匹配 Codex 且别名等于目标文本模型名加 `-fast` 的请求。已有顶层档位（包括 `null`）原样保留。优先档可能增加额度消耗，不保证加速。
+仅允许 `gpt-6.1-terra`、`gpt-5.6-sol`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.3-astra`。按鉴权后选定的 Codex 目标模型精确匹配；白名单内仅对同名 `-fast` 别名自动注入，保留已有档位。其他 Codex 模型不注入，且移除客户端显式指定的 `priority`、`fast`、`ultrafast`。升级需同时删除旧的四个别名；不要再用后续 payload 规则强制提速。非 Codex 路由不变。优先档可能增加额度消耗，不保证加速。
 
 ## 安装与回滚
 
 1. 在 [Actions](https://github.com/jiemo9527/cpa-fast/actions) 中只选择本仓库可信 `main` 分支的成功 `push` 构建，核对提交后下载目标平台产物。不要安装 PR 或陌生分支产物。解压后核对 `SHA256SUMS`，同包校验仅用于检查完整性，不证明来源。也可以自行编译。Linux 使用 glibc，建议在目标系统构建以匹配系统库。
 2. 将 `cpa-fast.so` 放到插件目录的 `linux/amd64/` 或 `linux/arm64/`，Windows 则为 `windows/amd64/cpa-fast.dll`。确保诊断目录可写。
-3. 备份 CPA 配置，将 [示例](config.example.yaml) 中需要的条目合并到现有 `oauth.model-alias.codex` 和 `plugins.configs`，保留原目录、插件和别名，勿重复声明 YAML 主键。示例包含九组，按账号能力选择，单独核对别名权限。`fork: true` 保留原模型。
-4. 确认日志已注册 `cpa-fast` v0.3.2，刷新客户端模型列表。更新时先停用插件，更换动态库再启用，核对版本。别名由 CPA 发布，能看到别名不等于注入成功。
+3. 备份 CPA 配置，将 [示例](config.example.yaml) 中需要的条目合并到现有 `oauth.model-alias.codex` 和 `plugins.configs`，保留原目录、插件和别名，勿重复声明 YAML 主键。示例包含五组，按账号能力选择，单独核对别名权限。`fork: true` 保留原模型。
+4. 确认日志已注册 `cpa-fast` v0.4.0，刷新客户端模型列表。更新时先停用插件，更换动态库再启用，核对版本。别名由 CPA 发布，能看到别名不等于注入成功。
 5. 卸载时切回原模型，撤下新增别名并停用插件，确认卸载后移除动态库。
 
 ## Fast 诊断
