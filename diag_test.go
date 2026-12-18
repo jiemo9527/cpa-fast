@@ -32,3 +32,17 @@ func TestDiagnostics(t *testing.T) {
 		t.Fatal("unrelated")
 	}
 }
+func TestUnroundedLimits(t *testing.T) {
+	for _, tc := range []struct {
+		window time.Duration
+		tokens int64
+		want   float64
+	}{{999200 * time.Microsecond, 80, 0}, {1004900 * time.Microsecond, 201, 0}, {1005 * time.Millisecond, 201, 200}, {1005*time.Millisecond - time.Nanosecond, 201, 0}, {time.Second, 200, 200}, {time.Second, 63, 0}, {time.Second, 64, 64}} {
+		u := usage{Provider: "codex", Model: "gpt-6.1-sol", Stream: true, TTFT: 1000900 * time.Microsecond}
+		u.Latency = u.TTFT + tc.window
+		u.Detail.OutputTokens = tc.tokens
+		if e, _ := measure(u); e.TPS != tc.want {
+			t.Errorf("%v: %.1f, want %.1f", tc, e.TPS, tc.want)
+		}
+	}
+}

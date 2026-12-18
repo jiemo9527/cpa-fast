@@ -15,6 +15,7 @@ import (
 
 // Deliberately do not deserialize client keys, error payloads or prompts.
 type usage struct {
+	TraceID                                                                                           string
 	Provider, Model, Alias, AuthID, AuthIndex, ServiceTier, EffectiveServiceTier, ResponseServiceTier string
 	RequestedAt                                                                                       time.Time
 	TTFT, Latency                                                                                     time.Duration
@@ -23,6 +24,7 @@ type usage struct {
 	ResponseHeaders                                                                                   http.Header
 }
 type event struct {
+	Kind                                                 string
 	At                                                   time.Time
 	Model, Account, Plan, PlanSource, Client, Out, Reply string
 	Fast, Failed                                         bool
@@ -69,8 +71,13 @@ func measure(u usage) (event, bool) {
 			}
 		}
 	}
-	if !u.Failed && u.Stream && u.TTFT > 0 && u.Latency-u.TTFT >= 500*time.Millisecond && e.Tokens-e.Reasoning >= 32 {
-		e.TPS = math.Round(10*float64(e.Tokens-e.Reasoning)/(u.Latency-u.TTFT).Seconds()) / 10
+	window, visible := u.Latency-u.TTFT, e.Tokens-e.Reasoning
+	if !u.Failed && u.Stream && u.TTFT > 0 && window >= time.Second && visible >= 64 {
+		rate := float64(visible) / window.Seconds()
+		// At most one visible token per 5 ms, inclusive; avoid float boundary drift.
+		if visible <= int64(window/(5*time.Millisecond)) {
+			e.TPS = math.Round(10*rate) / 10
+		}
 	}
 	return e, true
 }
@@ -88,6 +95,14 @@ func record(b []byte) {
 	if !ok {
 		return
 	}
+	e.Kind = "nonstream"
+	if u.Stream {
+		e.Kind = lookupTrace(u.TraceID)
+		if e.Kind == "" {
+			e.Kind = "unknown"
+		}
+	}
+	clean(&e)
 	lock.Lock()
 	defer lock.Unlock()
 	if s, err := os.Stat(file); err == nil && s.Size() >= 1<<20 {

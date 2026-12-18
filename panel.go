@@ -45,6 +45,7 @@ func handle(b []byte) reply {
 	for i := len(lines) - 1; i >= 0 && len(rows) < 200; i-- {
 		var row event
 		if json.Unmarshal(lines[i], &row) == nil {
+			clean(&row)
 			rows = append(rows, row)
 		}
 	}

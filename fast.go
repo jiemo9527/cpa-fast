@@ -7,6 +7,7 @@ import (
 )
 
 type request struct {
+	RequestID, TraceID              string
 	RequestedModel, Model, ToFormat string
 	Body                            []byte
 }

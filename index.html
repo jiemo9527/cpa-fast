@@ -104,7 +104,9 @@
           <th>客户端</th>
           <th>实际出站</th>
           <th>上游返回</th>
-          <th>估算 TPS</th>
+          <th>类型</th>
+          <th>正文 TPS</th>
+          <th>总耗时 ms</th>
           <th>首字 ms</th>
           <th>输出 / 推理</th>
         </tr>
@@ -114,7 +116,10 @@
   </section>
   <p>
     最多显示当前日志最近 200 条。* 为文件名推断套餐；— 表示未记录。TPS =（输出 −
-    推理）÷（总耗时 − 首字耗时），仅作参考。Priority 出站不代表上游一定加速。
+    推理）÷（总耗时 − 首字耗时）。仅统计识别到的文本流，正文至少 64
+    tokens、生成至少 1 秒、估值不超过 200
+    TPS。工具、历史未分类和异常样本不参与对比。中位数差异不是受控测速；出站
+    priority 不代表上游确认。
   </p>
   <script>
     const $ = (s) => document.querySelector(s);
@@ -159,7 +164,7 @@
       $("#compare").replaceChildren();
       const n = (k, v) => a.filter((x) => x[k] === v).length;
       $("#status").textContent =
-        `共 ${a.length} 条 · 出站 priority ${n("Out", "priority")} · 返回 priority ${n("Reply", "priority")} / default ${n("Reply", "default")} · 失败 ${n("Failed", true)}`;
+        `共 ${a.length} 条 · 实际出站 priority ${n("Out", "priority")} · 上游回执 priority ${n("Reply", "priority")} / default ${n("Reply", "default")} · 失败 ${n("Failed", true)}`;
       const groups = new Map();
       for (const x of a) {
         const r = $("tbody").insertRow();
@@ -173,7 +178,14 @@
           x.Client,
           x.Out,
           x.Failed ? "失败" : x.Reply,
+          {
+            tool: "工具调用",
+            text: "文本流",
+            legacy: "历史未分类",
+            nonstream: "非流式",
+          }[x.Kind] || "未识别",
           x.TPS,
+          x.TotalMS,
           x.FirstMS,
           `${x.Tokens} / ${x.Reasoning}`,
         ]) {
@@ -185,13 +197,16 @@
           !x.Account ||
           x.Failed ||
           !x.TPS ||
-          x.TotalMS - x.FirstMS < 500 ||
-          x.Tokens - x.Reasoning < 32
+          x.Kind !== "text" ||
+          x.TotalMS - x.FirstMS < 1000 ||
+          x.TPS > 200 ||
+          x.Tokens - x.Reasoning < 64
         )
           continue;
         const i = ["priority", "fast"].includes(x.Out)
           ? 1
-          : !x.Fast && ["", "default", "auto"].includes(x.Out)
+          : (!x.Fast || x.Client === "default") &&
+              ["", "default", "auto"].includes(x.Out)
             ? 0
             : -1;
         if (i < 0) continue;
@@ -199,14 +214,27 @@
         if (!groups.has(label)) groups.set(label, [[], []]);
         groups.get(label)[i].push(x.TPS);
       }
-      const avg = (xs) =>
-        (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1);
+      const median = (xs) => {
+        const v = xs.slice().sort((a, b) => a - b),
+          i = Math.floor(v.length / 2);
+        return v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2;
+      };
       for (const [name, [plain, fast]] of groups) {
         if (!plain.length || !fast.length) continue;
-        const p = document.createElement("p");
-        p.textContent = `${name}　普通 ${avg(plain)} TPS (${plain.length})　Priority ${avg(fast)} TPS (${fast.length})`;
+        const p = document.createElement("p"),
+          a = median(plain),
+          b = median(fast),
+          delta = (b / a - 1) * 100;
+        const change =
+          Math.min(plain.length, fast.length) >= 2
+            ? `中位数差异 ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}%`
+            : "样本不足";
+        p.textContent = `${name}　普通 ${a.toFixed(1)} TPS (${plain.length})　Priority ${b.toFixed(1)} TPS (${fast.length})　${change}`;
         $("#compare").append(p);
       }
+      if (!$("#compare").childElementCount)
+        $("#compare").textContent =
+          "当前筛选下没有同账号、同模型、同套餐的两档有效文本样本。";
     }
     async function load() {
       const g = ++generation;

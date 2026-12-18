@@ -64,7 +64,10 @@ type obj = map[string]any
 func dispatch(m string, b []byte) any {
 	switch m {
 	case "plugin.register", "plugin.reconfigure":
-		return obj{"schema_version": 16, "metadata": obj{"Name": "cpa-fast", "Version": "0.3.0", "Author": "jiemo9527", "GitHubRepository": "https://github.com/jiemo9527/cpa-fast"}, "capabilities": obj{"usage_plugin": true, "management_api": true, "request_interceptor": true, "request_interceptor_omit_body_before": true}}
+		return obj{"schema_version": 16, "metadata": obj{"Name": "cpa-fast", "Version": "0.3.2", "Author": "jiemo9527", "GitHubRepository": "https://github.com/jiemo9527/cpa-fast"}, "capabilities": obj{"response_stream_interceptor": true, "stream_chunk_omit_request_bodies_on_header_init": true, "usage_plugin": true, "management_api": true, "request_interceptor": true, "request_interceptor_omit_body_before": true}}
+	case "response.intercept_stream_chunk":
+		observe(b)
+		return obj{}
 	case "usage.handle":
 		record(b)
 		return obj{}
@@ -78,6 +81,9 @@ func dispatch(m string, b []byte) any {
 		var r request
 		if json.Unmarshal(b, &r) != nil {
 			return nil
+		}
+		if r.ToFormat == "codex" {
+			remember(r.RequestID, r.TraceID)
 		}
 		if data := apply(r); data != nil {
 			return obj{"Body": data}
